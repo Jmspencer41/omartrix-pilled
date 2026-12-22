@@ -10,7 +10,9 @@ CLI="$ROOT/bin/omartrix"; THEME_DIR="$HOME/.config/omarchy/themes/omartrix-pille
 rm -f "$HOME/.config/omarchy/hooks/theme-set.d/omartrix-settle" \
       "$HOME/.local/bin/omartrix" "$HOME/.local/bin/omartrix-studio" \
       "$HOME/.local/share/applications/omartrix-studio.desktop" \
-      "$HOME/.local/share/icons/hicolor/scalable/apps/omartrix-studio.svg"
+      "$HOME/.local/share/icons/hicolor/scalable/apps/omartrix-studio.svg" \
+      "$HOME/.local/share/licenses/omartrix-studio/LICENSE"
+rmdir "$HOME/.local/share/licenses/omartrix-studio" 2>/dev/null
 echo "Removed the command, app, keybinding, autostart and hook."
 if [[ ${1:-} == --purge ]]; then
   rm -rf "$HOME/.config/omartrix"
