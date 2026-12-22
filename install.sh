@@ -67,10 +67,11 @@ case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "~/.local/bin is not on you
 export PATH="$HOME/.local/bin:$PATH"
 
 # ---- 5. The app
+APP_OK=0
 if ((APP)); then
   say "Building Omartrix Studio (takes a minute)"
   if (cd "$ROOT/app" && cmake -S . -B build -DCMAKE_BUILD_TYPE=Release >/dev/null && cmake --build build -j"$(nproc)" >/dev/null && cmake --install build --prefix "$HOME/.local" >/dev/null); then
-    say "Installed Omartrix Studio (it is in the app launcher)"
+    say "Installed Omartrix Studio (it is in the app launcher)"; APP_OK=1
   else
     warn "The app failed to build. Everything else still works; run ./install.sh again to retry."; KEYBIND=0
   fi
@@ -91,10 +92,8 @@ if ((KEYBIND)); then omartrix keybind on || warn "Keybinding skipped (see above)
 ((START)) && { say "Starting the rain"; omartrix start; }
 
 key=$(omartrix keybind | sed -n 's/^Keybinding: \(.*\) opens.*/\1/p')
-cat <<M
-
-Done. The rain is live.
-  omartrix            settings menu in the terminal
-  omartrix-studio     the settings app${key:+  ($key)}
-  omartrix doctor     check that everything is in place
-M
+echo
+if ((START)); then echo "Done. The rain is live."; else echo "Done. Start the rain with: omartrix start"; fi
+echo "  omartrix            settings menu in the terminal"
+((APP_OK)) && echo "  omartrix-studio     the settings app${key:+  ($key)}"
+echo "  omartrix doctor     check that everything is in place"
