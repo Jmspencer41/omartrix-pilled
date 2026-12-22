@@ -1,0 +1,16 @@
+<RCC>
+    <qresource prefix="/">
+        <file alias="Main.qml">Main.qml</file>
+        <file alias="OptSlider.qml">OptSlider.qml</file>
+        <file alias="OptSwitch.qml">OptSwitch.qml</file>
+        <file alias="OptChoice.qml">OptChoice.qml</file>
+        <file alias="OptText.qml">OptText.qml</file>
+        <file alias="RainBackdrop.qml">RainBackdrop.qml</file>
+        <file alias="RainPreview.qml">RainPreview.qml</file>
+        <file alias="rain.frag.qsb">rain.frag.qsb</file>
+        <file alias="glyphsets.js">glyphsets.js</file>
+        <file alias="omartrix-studio.svg">../share/omartrix-studio.svg</file>
+        <file alias="i18n/en.json">i18n/en.json</file>
+        <file alias="i18n/da.json">i18n/da.json</file>
+    </qresource>
+</RCC>

@@ -1,0 +1,337 @@
+#!/bin/bash
+# omartrix — control the Omartrix live rain wallpaper and theme. Run with no arguments for the menu.
+set -u
+ROOT="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
+ENGINE="${OMARTRIX_ENGINE:-$ROOT/engine}"
+CFGDIR="$HOME/.config/omartrix"; CFG="$CFGDIR/config.json"; PROFILES="$CFGDIR/profiles"
+THEME_NAME="Omartrix Pilled"; THEME_DIR="$HOME/.config/omarchy/themes/omartrix-pilled"
+mkdir -p "$CFGDIR" "$PROFILES"; [[ -s $CFG ]] || echo '{}' >"$CFG"
+
+# ---------- config helpers ----------
+get()  { jq -r --arg k "$1" --arg d "${2:-}" 'if has($k) then .[$k]|tostring else $d end' "$CFG"; }
+set_() { # set_ key value  (value parsed as JSON when it is a number/bool, else string)
+  local k=$1 v=$2 tmp; tmp=$(mktemp)
+  if [[ $v =~ ^-?[0-9]+(\.[0-9]+)?$ || $v == true || $v == false ]]; then jq --arg k "$k" --argjson v "$v" '.[$k]=$v' "$CFG" >"$tmp"
+  else jq --arg k "$k" --arg v "$v" '.[$k]=$v' "$CFG" >"$tmp"; fi && mv "$tmp" "$CFG"
+}
+unset_() { local tmp; tmp=$(mktemp); jq --arg k "$1" 'del(.[$k])' "$CFG" >"$tmp" && mv "$tmp" "$CFG"; }
+onoff() { [[ $(get "$1" "$2") == true ]] && echo on || echo off; }
+
+# ---------- engine control ----------
+running() { qs list -p "$ENGINE/shell.qml" 2>/dev/null | grep -q "Instance"; }
+start()   { running && { echo "Engine already running."; settle; return; }; qs -p "$ENGINE/shell.qml" -n -d >/dev/null 2>&1 && { echo "Engine started."; settle; }; }
+
+# The theme ships a short pre-rendered rain video so it already moves before anything else is
+# installed. Once the live engine runs, the video is just a second thing decoding behind it, so
+# swap in the matching still. Backgrounds you picked yourself are left alone.
+settle() {
+  [[ -d $THEME_DIR ]] && running || return 0
+  local cur still
+  cur=$(readlink -f "$HOME/.local/state/omarchy/current/background" 2>/dev/null) || return 0
+  [[ $cur == "$THEME_DIR"/backgrounds/*.mp4 ]] || return 0
+  still=$(ls "$THEME_DIR"/backgrounds/*-"$(get pill green)"-rain.jpg 2>/dev/null | head -1)
+  [[ -n $still ]] && omarchy theme bg set "$still" >/dev/null 2>&1
+  return 0
+}
+stop()    { qs kill -p "$ENGINE/shell.qml" >/dev/null 2>&1 && echo "Engine stopped." || echo "Engine was not running."; }
+AUTOSTART="$HOME/.config/hypr/autostart.lua"; MARK='-- omartrix-autostart'
+autostart() {
+  case ${1:-} in
+    on)  grep -qF -- "$MARK" "$AUTOSTART" 2>/dev/null || printf '\no.launch_on_start("%s start") %s\n' "$(readlink -f "$0")" "$MARK" >>"$AUTOSTART"; echo "Autostart on." ;;
+    off) [[ -f $AUTOSTART ]] && sed -i "\|$MARK|d" "$AUTOSTART"; echo "Autostart off." ;;
+    *)   grep -qF -- "$MARK" "$AUTOSTART" 2>/dev/null && echo "Autostart: on" || echo "Autostart: off" ;;
+  esac
+}
+
+# ---------- keybinding ----------
+BINDINGS="$HOME/.config/hypr/bindings.lua"; KMARK='-- omartrix-keybind'; 
+keybind_key() { sed -n "s|^o.bind(\"\([^\"]*\)\", \"Omartrix Studio\".*$KMARK.*|\1|p" "$BINDINGS" 2>/dev/null | head -1; }
+keybind() {
+  case ${1:-status} in
+    on|set)
+      local key=${2:-$(keybind_key)} other
+      # Not chosen yet: take the first of these that nothing else uses.
+      if [[ -z $key ]]; then
+        for key in "SUPER + SHIFT + M" "SUPER + CTRL + M" "SUPER + ALT + M"; do
+          grep -rqF "\"$key\"" /usr/share/omarchy/default/hypr/ "$BINDINGS" 2>/dev/null || break
+        done
+      fi
+      [[ -f $BINDINGS ]] || { echo "No $BINDINGS; is this an Omarchy install?" >&2; return 1; }
+      # Refuse a key something else already uses, so a default shortcut is never silently replaced.
+      other=$(grep -rhF "\"$key\"" /usr/share/omarchy/default/hypr/ "$BINDINGS" 2>/dev/null | grep -v -F -e "$KMARK" | grep -v '^[[:space:]]*--' | grep -v "omartrix-studio" | head -1)
+      if [[ -n $other && ${3:-} != force && $key != "$(keybind_key)" ]]; then
+        echo "$key is already bound: $other" >&2
+        echo "Pick another (omartrix keybind set \"SUPER + ALT + M\"), or use it anyway: omartrix keybind set \"$key\" force" >&2; return 1
+      fi
+      # One backup the first time we touch the file, or when replacing a hand-made binding.
+      if ! grep -qF -e "$KMARK" "$BINDINGS" || grep -q "Omartrix Studio" <(grep -vF -e "$KMARK" "$BINDINGS"); then cp "$BINDINGS" "$BINDINGS.bak.$(date +%s)"; fi
+      # Drop an earlier hand-made or marked Omartrix Studio binding, then add the managed one.
+      sed -i -e "\|$KMARK|d" -e '/Omartrix Studio/d' "$BINDINGS"
+      printf '\n%s\no.bind("%s", "Omartrix Studio", { launch = "omartrix-studio", focus = "^omartrix-studio$" }) %s\n' \
+        "-- Omartrix Studio: opens the live rain settings $KMARK" "$key" "$KMARK" >>"$BINDINGS"
+      echo "Keybinding on: $key opens Omartrix Studio." ;;
+    off) [[ -f $BINDINGS ]] && sed -i "\|$KMARK|d" "$BINDINGS"; echo "Keybinding off." ;;
+    *) local k; k=$(keybind_key); [[ -n $k ]] && echo "Keybinding: $k opens Omartrix Studio" || echo "Keybinding: off (omartrix keybind on)" ;;
+  esac
+}
+
+# ---------- pills ----------
+pill() {
+  local p=${1:-}; local f="$ROOT/pills/$p.toml"
+  [[ -f $f ]] || { echo "Pills: green red blue" >&2; return 1; }
+  case $p in
+    green) set_ color 00ff41; set_ accentA ff1744; set_ accentB 1e90ff; set_ alertColor ff1744 ;;
+    red)   set_ color ff1744; set_ accentA ff6a3d; set_ accentB 1e90ff; set_ alertColor ffd23f ;;
+    blue)  set_ color 1e90ff; set_ accentA 00ffd0; set_ accentB ff1744; set_ alertColor ff1744 ;;
+  esac
+  set_ pill "$p"
+  if [[ -d $THEME_DIR ]]; then cp "$f" "$THEME_DIR/colors.toml"; omarchy theme set "$THEME_NAME" >/dev/null 2>&1 && { still=$(ls "$THEME_DIR"/backgrounds/*-$p-rain.jpg 2>/dev/null | head -1); [[ -n $still ]] && omarchy theme bg set "$still" >/dev/null 2>&1; echo "Theme set to the $p pill."; }
+  else echo "Rain recolored. Theme not installed at $THEME_DIR, so only the wallpaper changed."; fi
+}
+
+# ---------- CRT look ----------
+crt() {
+  case ${1:-} in
+    off)  set_ crtVignette 0; set_ scanlines 0; set_ crtFringe 0; set_ crtCurve false ;;
+    mild) set_ crtVignette 0.3; set_ scanlines 0.12; set_ crtFringe 0.25; set_ crtCurve false ;;
+    full) set_ crtVignette 0.6; set_ scanlines 0.3; set_ crtFringe 0.6; set_ crtCurve true ;;
+    *) echo "Usage: omartrix crt off|mild|full" >&2; return 1 ;;
+  esac
+  echo "CRT look: $1"
+}
+
+# ---------- terminal screensaver ----------
+# The rain in a fullscreen terminal. The running engine starts it when the machine has been idle
+# for `screensaverAfter` seconds and closes it on any activity.
+saver_after() { local t; t=$(get screensaverAfter 300); (( t % 60 )) && echo "${t}s" || echo "$(( t / 60 )) minute(s)"; }
+saver_builtin_off() { omarchy-toggle-enabled screensaver-off 2>/dev/null; }
+
+saver_start() {
+  pgrep -f "omartrix-term --saver" >/dev/null && { echo "Screensaver already running."; return; }
+  local term full cmd=("$ROOT/bin/omartrix-term" --saver)
+  term=$(omarchy default terminal 2>/dev/null | awk '{print $1}'); term=${term:-foot}
+  case $term in
+    foot)      full=(foot --fullscreen --app-id omartrix-saver) ;;
+    alacritty) full=(alacritty --class omartrix-saver -o 'window.startup_mode="Fullscreen"' -e) ;;
+    kitty)     full=(kitty --class omartrix-saver --start-as=fullscreen) ;;
+    ghostty)   full=(ghostty --class=omartrix-saver --fullscreen=true -e) ;;
+    *) echo "Unsupported default terminal '$term' (foot, alacritty, kitty and ghostty work)." >&2; return 1 ;;
+  esac
+  # One fullscreen terminal per monitor: focus each monitor in turn so the window opens on it,
+  # wait for it to appear, then put focus back where it was.
+  local mons orig m n=0 i
+  mons=$(hyprctl monitors -j 2>/dev/null | jq -r '.[].name')
+  orig=$(hyprctl monitors -j 2>/dev/null | jq -r '.[]|select(.focused).name')
+  for m in $mons; do
+    hyprctl dispatch "hl.dsp.focus({ monitor = \"$m\" })" >/dev/null 2>&1
+    setsid -f "${full[@]}" "${cmd[@]}" >/dev/null 2>&1
+    n=$((n+1))
+    for i in $(seq 1 20); do
+      [[ $(hyprctl clients -j 2>/dev/null | jq '[.[]|select(.class=="omartrix-saver")]|length') -ge $n ]] && break
+      sleep 0.2
+    done
+  done
+  [[ -n $orig ]] && hyprctl dispatch "hl.dsp.focus({ monitor = \"$orig\" })" >/dev/null 2>&1
+  [[ -n $orig ]] && hyprctl dispatch "hl.dsp.focus({ window = \"class:omartrix-saver\" })" >/dev/null 2>&1
+}
+
+saver_stop() { pkill -f "omartrix-term --saver" 2>/dev/null && echo "Screensaver stopped." || echo "Screensaver was not running."; }
+
+saver() {
+  case ${1:-status} in
+    start|test) saver_start ;;
+    stop) saver_stop ;;
+    on)
+      set_ screensaver true; [[ -n ${2:-} ]] && set_ screensaverAfter $(( $2 * 60 ))
+      echo "Terminal screensaver on, after $(saver_after) idle."
+      saver_builtin_off || echo "Note: Omarchy's own screensaver is still enabled and will start first. Run 'omarchy toggle screensaver' to turn it off."
+      running || echo "Note: the screensaver is started by the rain engine, which isn't running (omartrix start)." ;;
+    off) set_ screensaver false; echo "Terminal screensaver off." ;;
+    status) echo "Screensaver: $(onoff screensaver false), after $(saver_after)"
+            saver_builtin_off && echo "Omarchy's built-in screensaver: off" || echo "Omarchy's built-in screensaver: on" ;;
+    *) echo "Usage: omartrix screensaver on [minutes]|off|start|stop|status" >&2; return 1 ;;
+  esac
+}
+
+# ---------- profiles ----------
+profile() {
+  case ${1:-} in
+    save) [[ -n ${2:-} ]] || { echo "Usage: omartrix profile save <name>"; return 1; }; cp "$CFG" "$PROFILES/$2.json"; echo "Saved profile $2." ;;
+    load) [[ -f $PROFILES/${2:-}.json ]] || { echo "No such profile." >&2; return 1; }; cp "$PROFILES/$2.json" "$CFG"; local p; p=$(get pill ""); [[ -n $p ]] && pill "$p" >/dev/null; echo "Loaded $2." ;;
+    delete) rm -f "$PROFILES/${2:-}.json"; echo "Deleted ${2:-}." ;;
+    list|"") ls "$PROFILES" 2>/dev/null | sed 's/\.json$//' ;;
+    shuffle) # profile shuffle <minutes|off>
+      if [[ ${2:-} == off ]]; then pkill -f "omartrix-shuffle" 2>/dev/null; echo "Shuffle off."; else
+        pkill -f "omartrix-shuffle" 2>/dev/null
+        ( exec -a omartrix-shuffle bash -c "while true; do sleep \$(( ${2:-10} * 60 )); p=\$(ls '$PROFILES' | shuf -n1 | sed 's/\.json\$//'); [[ -n \$p ]] && '$(readlink -f "$0")' profile load \"\$p\" >/dev/null; done" ) >/dev/null 2>&1 &
+        disown; echo "Shuffling profiles every ${2:-10} minutes."; fi ;;
+  esac
+}
+
+doctor() {
+  local ok=1
+  for c in qs jq gum hyprctl omarchy; do command -v $c >/dev/null && echo "  ok   $c" || { echo "  MISSING $c (comes with Omarchy)"; ok=0; }; done
+  [[ -f $ENGINE/rain.frag.qsb ]] && echo "  ok   shader" || { echo "  MISSING compiled shader (engine/rain.frag.qsb)"; ok=0; }
+  fc-list | grep -qi "noto sans mono cjk\|noto sans cjk" && echo "  ok   katakana font" || echo "  warn no CJK font: the katakana set will be blank (omarchy pkg add noto-fonts-cjk)"
+  command -v omartrix-studio >/dev/null && echo "  ok   app (omartrix-studio)" || echo "  --   app not installed (run ./install.sh)"
+  [[ -x $HOME/.config/omarchy/hooks/theme-set.d/omartrix-settle ]] && echo "  ok   theme-set hook" || echo "  --   theme-set hook missing (run ./install.sh)"
+  running && echo "  ok   engine running" || echo "  --   engine not running (omartrix start)"
+  [[ -d $THEME_DIR ]] && echo "  ok   theme installed" || echo "  --   theme not installed (omarchy theme install <repo>)"
+  autostart | sed 's/^Autostart: on/  ok   autostart on/; s/^Autostart: off/  --   autostart off (omartrix autostart on)/'
+  keybind | sed 's/^Keybinding: off.*/  --   keybinding off (omartrix keybind on)/; s/^Keybinding: \(.*\) opens.*/  ok   keybinding \1/'
+  ((ok)) && echo "All good." || { echo "Problems found."; return 1; }
+}
+
+# ---------- menu ----------
+pick() { # pick key "Prompt" label=value ...
+  local k=$1 p=$2; shift 2; local labels=() c o
+  for o in "$@"; do labels+=("${o%%=*}"); done
+  c=$(gum choose --header "$p (now: $(get "$k" default))" "${labels[@]}") || return 0
+  for o in "$@"; do [[ ${o%%=*} == "$c" ]] && set_ "$k" "${o#*=}"; done
+}
+flip() { [[ $(get "$1" "$2") == true ]] && set_ "$1" false || set_ "$1" true; }
+
+menu_look() { while true; do
+  c=$(gum choose --header "Look" "Density" "Tail length" "Speed" "Fall direction ($(get direction down))" "Glyph size" "Depth layers ($(onoff depth true))" "Glow" "CRT look" "Head brightness" "Flicker" "Accent columns" "Back") || return
+  case $c in
+    Density) pick density "Density" Sparse=0.3 Light=0.55 Normal=0.85 Full=1.0 ;;
+    "Tail length") pick tail "Tail" Short=0.5 Normal=1.0 Long=1.8 "Very long=2.6" ;;
+    Speed) pick speed "Speed" Slow=0.5 Normal=1.0 Fast=1.8 "Very fast=2.6" ;;
+    Fall*) pick direction "Rain falls" Down=down Up=up Left=left Right=right ;;
+    "Glyph size") pick size "Glyph size" Small=0.7 Normal=1.0 Large=1.4 Huge=1.9 ;;
+    Depth*) flip depth true ;;
+    Glow) pick glow "Glow" Off=0 Soft=0.4 Normal=0.8 Strong=1.6 ;;
+    "CRT look") menu_crt ;;
+    "Head brightness") pick head "Leading glyph" Off=0 Dim=0.4 Normal=1.0 ;;
+    Flicker) pick flicker "Glyph change rate" None=0 Slow=1 Normal=2 Fast=6 Frantic=14 ;;
+    "Accent columns") pick accentPct "Share of accent-colored columns" None=0 Few=0.06 Some=0.12 Many=0.3 ;;
+    Back) return ;;
+  esac; done; }
+
+menu_crt() { while true; do
+  c=$(gum choose --header "CRT look" "Quick preset" "Vignette (now: $(get crtVignette 0))" "Scanlines (now: $(get scanlines 0))" "Color fringing (now: $(get crtFringe 0))" "Screen curve ($(onoff crtCurve false))" "Back") || return
+  case $c in
+    "Quick preset") p=$(gum choose Off Mild Full) && crt "${p,,}" ;;
+    Vignette*) pick crtVignette "Edge darkening" Off=0 Soft=0.3 Strong=0.6 Heavy=0.9 ;;
+    Scanlines*) pick scanlines "Scanlines" Off=0 Faint=0.12 Medium=0.25 Strong=0.4 ;;
+    Color*) pick crtFringe "Color fringing" Off=0 Subtle=0.25 Medium=0.6 Strong=1.0 ;;
+    Screen*) flip crtCurve false ;;
+    Back) return ;;
+  esac; done; }
+
+menu_chars() {
+  c=$(gum choose --header "Characters (now: $(get preset katakana))" Katakana Binary Hex Alphabet "Mixed code" Braille Runes "Custom: type your own" "Custom: from a file") || return
+  case $c in
+    Katakana) set_ preset katakana ;; Binary) set_ preset binary ;; Hex) set_ preset hex ;;
+    Alphabet) set_ preset alphabet ;; "Mixed code") set_ preset code ;; Braille) set_ preset braille ;; Runes) set_ preset runes ;;
+    "Custom: type your own") v=$(gum input --placeholder "characters to fall" --value "$(get chars)") && [[ -n $v ]] && { set_ chars "$v"; set_ preset custom; } ;;
+    "Custom: from a file") v=$(gum input --placeholder "path to a text file") && [[ -f ${v/#\~/$HOME} ]] && { set_ chars "$(tr -d '[:space:]' <"${v/#\~/$HOME}" | head -c 200)"; set_ preset custom; } ;;
+  esac; }
+
+menu_color() {
+  c=$(gum choose --header "Color (pill: $(get pill green))" "Green pill" "Red pill" "Blue pill" "Custom rain color" "Night shift ($(onoff nightShift false))" "Accent colors") || return
+  case $c in
+    "Green pill") pill green ;; "Red pill") pill red ;; "Blue pill") pill blue ;;
+    "Custom rain color") v=$(gum input --placeholder "hex, e.g. 00ff41") && [[ $v =~ ^#?[0-9a-fA-F]{6}$ ]] && set_ color "${v#\#}" ;;
+    Night*) flip nightShift false ;;
+    "Accent colors") a=$(gum input --placeholder "accent A hex") && [[ $a =~ ^#?[0-9a-fA-F]{6}$ ]] && set_ accentA "${a#\#}"; b=$(gum input --placeholder "accent B hex") && [[ $b =~ ^#?[0-9a-fA-F]{6}$ ]] && set_ accentB "${b#\#}" ;;
+  esac; }
+
+menu_effects() { while true; do
+  local mode items; mode=$(get reveal off)
+  items=("Glitch bursts" "Reveal mode (now: $mode)" "Always on ($(onoff revealForever false))")
+  [[ $mode == message || $mode == both ]] && items+=("Reveal message")
+  [[ $mode != off ]] && items+=("Text strength (now: $(get revealStrength 0.5))")
+  items+=("Reveal timing" "Back")
+  c=$(gum choose --header "Effects" "${items[@]}") || return
+  case $c in
+    "Glitch bursts") pick glitch "Glitch strength" Off=0 Subtle=0.25 Normal=0.5 Heavy=1.0 ;;
+    Reveal\ mode*) pick reveal "Rain spells out…" Off=off "The time=clock" "A message=message" "Both=both" ;;
+    Always*) flip revealForever false ;;
+    Text\ strength*) pick revealStrength "How strongly the text stands out" Subtle=0.25 Balanced=0.5 Strong=0.8 Full=1.0 ;;
+    "Reveal message") v=$(gum input --placeholder "short text, e.g. HELLO" --value "$(get message 'WAKE UP')") && [[ -n $v ]] && set_ message "${v^^}" ;;
+    "Reveal timing")
+      if [[ $(get revealForever false) == true ]]; then pick revealEvery "Switch between time and message every" "10 seconds=10" "30 seconds=30" "1 minute=60" "5 minutes=300" "15 minutes=900"
+      else pick revealEvery "Show every" "30 seconds=30" "1 minute=60" "5 minutes=300" "15 minutes=900"; pick revealHold "Hold for" "2 s=2" "4 s=4" "8 s=8"; fi ;;
+    Back) return ;;
+  esac; done; }
+
+menu_reactions() { while true; do
+  c=$(gum choose --header "Reactions (each can be switched off)" \
+     "CPU load speeds up the rain ($(onoff reactCpu true))" "Low battery turns the rain red ($(onoff reactBattery true))" \
+     "Notifications burst the rain ($(onoff reactNotify true))" "Battery threshold ($(get batteryLow 20)%)" "CPU strength" "Back") || return
+  case $c in
+    CPU\ load*) flip reactCpu true ;; Low\ battery*) flip reactBattery true ;; Notifications*) flip reactNotify true ;;
+    Battery\ threshold*) pick batteryLow "Turn red below" "10%=10" "20%=20" "30%=30" "50%=50" ;;
+    "CPU strength") pick cpuGain "Speed-up at full load" Mild=0.7 Normal=1.5 Strong=3 ;;
+    Back) return ;;
+  esac; done; }
+
+menu_perf() { while true; do
+  c=$(gum choose --header "Performance & pausing" "Frame rate cap (now: $(get fps 0))" "Pause when a window is fullscreen ($(onoff pauseFullscreen true))" "Pause when locked ($(onoff pauseLocked true))" "Back") || return
+  case $c in
+    Frame*) pick fps "Frame rate" "Match display=0" "30 fps=30" "60 fps=60" ;;
+    *fullscreen*) flip pauseFullscreen true ;; *locked*) flip pauseLocked true ;; Back) return ;;
+  esac; done; }
+
+menu_profiles() {
+  c=$(gum choose --header "Profiles" "Save current…" "Load…" "Delete…" "Shuffle every N minutes…" "Stop shuffling") || return
+  case $c in
+    "Save current…") n=$(gum input --placeholder "profile name") && [[ -n $n ]] && profile save "$n" ;;
+    "Load…") n=$(profile list | gum choose) && profile load "$n" ;;
+    "Delete…") n=$(profile list | gum choose) && profile delete "$n" ;;
+    Shuffle*) m=$(gum choose 5 10 30 60) && profile shuffle "$m" ;; "Stop shuffling") profile shuffle off ;;
+  esac; }
+
+menu_engine() {
+  c=$(gum choose --header "Engine ($(running && echo running || echo stopped), autostart $(autostart | sed 's/.*: //'))" Start Stop Restart "Autostart on" "Autostart off" "Screensaver ($(onoff screensaver false))" "Try the screensaver now" Doctor) || return
+  case $c in Start) start ;; Stop) stop ;; Restart) stop; sleep 1; start ;; "Autostart on") autostart on ;; "Autostart off") autostart off ;;
+    Screensaver*) if [[ $(get screensaver false) == true ]]; then saver off; else m=$(gum choose --header "Start after idle for" "2 minutes=2" "5 minutes=5" "10 minutes=10" "15 minutes=15") && saver on "${m##*=}"; fi; gum input --placeholder "enter to continue" >/dev/null ;;
+    "Try the screensaver now") saver_start ;; Doctor) doctor; gum input --placeholder "enter to continue" >/dev/null ;; esac; }
+
+menu() { while true; do
+  c=$(gum choose --header "Omartrix Pilled  ·  $(get pill green) pill  ·  $(get preset katakana)  ·  engine $(running && echo on || echo off)" \
+    "Characters" "Look" "Colors & pills" "Effects" "Reactions" "Performance" "Profiles" "Engine" "Reset to defaults" "Quit") || exit 0
+  case $c in
+    Characters) menu_chars ;; Look) menu_look ;; "Colors & pills") menu_color ;; Effects) menu_effects ;;
+    Reactions) menu_reactions ;; Performance) menu_perf ;; Profiles) menu_profiles ;; Engine) menu_engine ;;
+    "Reset to defaults") gum confirm "Reset every setting?" && echo '{}' >"$CFG" ;;
+    Quit) exit 0 ;;
+  esac; done; }
+
+usage() { cat <<H
+omartrix — live Matrix-style rain wallpaper and theme control
+  omartrix                    interactive menu
+  omartrix start|stop|restart|status
+  omartrix pill green|red|blue
+  omartrix preset <katakana|binary|hex|alphabet|code|braille|runes|custom>  (custom uses 'omartrix set chars ...')
+  omartrix set <key> <value>  / get <key> / unset <key> / show   (e.g. set direction left)
+  omartrix keybind on|off|set "SUPER + SHIFT + M"   key that opens the app
+  omartrix version
+  omartrix term                 the rain in this terminal (q to quit)
+  omartrix screensaver on [min]|off|start|stop|status
+  omartrix crt off|mild|full  (vignette, scanlines, fringing, screen curve)
+  omartrix profile save|load|delete|list <name>  /  profile shuffle <minutes|off>
+  omartrix autostart [on|off]
+  omartrix doctor
+Changes apply instantly while the engine runs.
+H
+}
+
+case ${1:-} in
+  "") command -v gum >/dev/null || { usage; exit 0; }; menu ;;
+  start) start ;; stop) stop ;; restart) stop; sleep 1; start ;;
+  status) running && echo "Engine: running" || echo "Engine: stopped"; autostart ;;
+  pill) pill "${2:-}" ;;
+  crt) crt "${2:-}" ;;
+  keybind) keybind "${2:-status}" "${3:-}" "${4:-}" ;;
+  settle) settle ;;
+  version|--version|-v) echo "omartrix $(cat "$ROOT/VERSION" 2>/dev/null || echo dev)" ;;
+  term) shift; exec "$ROOT/bin/omartrix-term" "$@" ;;
+  screensaver) saver "${2:-status}" "${3:-}" ;;
+  preset) set_ preset "${2:?preset name}" ;;
+  set) set_ "${2:?key}" "${3:?value}" ;; get) get "${2:?key}" ;; unset) unset_ "${2:?key}" ;; show) jq . "$CFG" ;;
+  profile) shift; profile "$@" ;; autostart) autostart "${2:-}" ;; doctor) doctor ;;
+  -h|--help|help) usage ;;
+  *) echo "Unknown command: $1" >&2; usage >&2; exit 1 ;;
+esac

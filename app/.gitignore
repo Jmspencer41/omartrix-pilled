@@ -1,0 +1,4 @@
+/build/
+# copied from ../engine by CMake at configure time
+/src/rain.frag.qsb
+/src/glyphsets.js

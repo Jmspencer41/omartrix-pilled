@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Omartrix Studio
+Comment=Customize the live code-rain wallpaper and theme
+Exec=omartrix-studio
+Icon=omartrix-studio
+Terminal=false
+Categories=Utility;Settings;
+StartupWMClass=omartrix-studio
