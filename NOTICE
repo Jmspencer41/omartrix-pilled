@@ -1,0 +1,8 @@
+Omartrix Pilled is MIT licensed (see LICENSE).
+
+The starter files of the Omartrix Studio app (app/: the project scaffold, build and test scripts,
+desktop entry and translation plumbing) come from the Omarchy app templates (Omacut, Monologue and
+the other Omarchy apps), Copyright (c) David Heinemeier Hansson, under the same MIT license.
+
+Everything else (the rain shader, glyph sets, palettes, wallpapers, the omartrix command and the
+rest of the app) is Copyright (c) 2026 Josh Spencer.

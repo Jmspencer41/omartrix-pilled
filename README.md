@@ -24,20 +24,24 @@ a desktop app.
 You need Omarchy. Everything else (Quickshell, Hyprland, `jq`, `gum`) comes with it.
 
 ```bash
-omarchy theme install https://github.com/Jmspencer41/omartrix-pilled
-cd ~/.config/omarchy/themes/omartrix-pilled
-./install.sh
+git clone https://github.com/Jmspencer41/omartrix-pilled ~/.local/share/omartrix-pilled
+~/.local/share/omartrix-pilled/install.sh
 ```
 
-That's all. The first command downloads the theme and applies it, and you will already see moving
-rain (a short looping video). The second step switches on the live version and installs the rest.
+That's all. The installer sets up the live rain, the `omartrix` command, the Omartrix Studio app, a
+keybinding and autostart, applies the theme and starts the rain. **Keep that folder:** the
+`omartrix` command runs from it. To update later, run `git pull` in it and then `./install.sh` again.
 
-Prefer to keep the repository somewhere else? Clone it anywhere and run the installer from there:
+### Already installed the theme from the Omarchy marketplace (or `omarchy theme install`)?
 
-```bash
-git clone https://github.com/Jmspencer41/omartrix-pilled ~/omartrix-pilled
-cd ~/omartrix-pilled && ./install.sh
-```
+Those installs only bring the theme files: the colors and a short looping rain video, which is why
+you see moving rain even before anything else is set up. They don't include the scripts, the live
+rain or the app. Run the two commands above to add them; the installer reuses the theme you already
+have.
+
+If you installed with `omarchy theme install https://github.com/Jmspencer41/omartrix-pilled`, the
+whole repository is already in `~/.config/omarchy/themes/omartrix-pilled`, so just run
+`./install.sh` from there.
 
 If a package is missing, the installer lists it and asks before installing it with `omarchy pkg add`.
 Add `-y` to skip the question.
@@ -70,7 +74,7 @@ You can re-run it at any time; it is safe to repeat.
 It never touches anything outside the list below, and `./uninstall.sh` reverses all of it.
 
 1. Installs missing packages (asks first).
-2. Puts the theme in `~/.config/omarchy/themes/omartrix-pilled`.
+2. Puts the theme in `~/.config/omarchy/themes/omartrix-pilled` (copies it there unless it is already).
 3. Links the `omartrix` command into `~/.local/bin`.
 4. Builds Omartrix Studio and installs it under `~/.local`, so it shows up in the app launcher.
 5. Adds a theme-change hook (`~/.config/omarchy/hooks/theme-set.d/omartrix-settle`). Once the live
@@ -225,7 +229,7 @@ Stored in `~/.config/omartrix/config.json`. Any key can be set with `omartrix se
 ## Uninstall
 
 ```bash
-cd ~/.config/omarchy/themes/omartrix-pilled     # or wherever you cloned it
+cd ~/.local/share/omartrix-pilled               # or wherever you cloned it
 ./uninstall.sh                                  # removes the command, app, keybinding, autostart and hook
 ```
 
@@ -256,4 +260,4 @@ Contributions are welcome: bug reports, pull requests, translations (the app's s
 
 ## License
 
-[MIT](LICENSE). Free to use, change and share.
+[MIT](LICENSE). Free to use, change and share. See [NOTICE](NOTICE) for the credit to the Omarchy app templates the app started from.
