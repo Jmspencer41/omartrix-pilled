@@ -33,11 +33,15 @@ settle() {
   [[ -n $still ]] && omarchy theme bg set "$still" >/dev/null 2>&1
   return 0
 }
-stop()    { qs kill -p "$ENGINE/shell.qml" >/dev/null 2>&1 && echo "Engine stopped." || echo "Engine was not running."; }
+stop()    { # waits until the instance is really gone, so a following `start` is never refused
+  if qs kill -p "$ENGINE/shell.qml" >/dev/null 2>&1; then
+    for _ in $(seq 20); do running || break; sleep 0.1; done; echo "Engine stopped."
+  else echo "Engine was not running."; fi; }
 AUTOSTART="$HOME/.config/hypr/autostart.lua"; MARK='-- omartrix-autostart'
 autostart() {
   case ${1:-} in
-    on)  grep -qF -- "$MARK" "$AUTOSTART" 2>/dev/null || printf '\no.launch_on_start("%s start") %s\n' "$(readlink -f "$0")" "$MARK" >>"$AUTOSTART"; echo "Autostart on." ;;
+    on)  [[ -f $AUTOSTART ]] && sed -i "\|$MARK|d" "$AUTOSTART"   # rewrite, so older lines are upgraded
+         printf '\no.launch_on_start("%s start --boot") %s\n' "$(readlink -f "$0")" "$MARK" >>"$AUTOSTART"; echo "Autostart on." ;;
     off) [[ -f $AUTOSTART ]] && sed -i "\|$MARK|d" "$AUTOSTART"; echo "Autostart off." ;;
     *)   grep -qF -- "$MARK" "$AUTOSTART" 2>/dev/null && echo "Autostart: on" || echo "Autostart: off" ;;
   esac
@@ -98,6 +102,26 @@ keybind() {
        if [[ -z $k ]]; then echo "Keybinding: off (omartrix keybind on)"
        elif [[ $(bound_key) == "$k" ]]; then echo "Keybinding: $k opens Omartrix Studio (active)"
        else echo "Keybinding: $k opens Omartrix Studio (bound while the Omartrix Pilled theme is active)"; fi ;;
+  esac
+}
+
+# ---------- following the theme ----------
+# The engine runs only while the Omartrix Pilled theme is active (stopped when you switch away,
+# started when you switch back), and the app key is bound only then too. A theme-change hook calls
+# `omartrix sync`. `omartrix follow off` keeps the engine running whatever the theme.
+FOLLOWFILE="$CFGDIR/follow"
+follow_on() { [[ $(cat "$FOLLOWFILE" 2>/dev/null) != off ]]; }
+engine_sync() { # engine_sync [theme]
+  follow_on || return 0
+  local theme; theme=$(echo "${1:-$(current_slug)}" | tr 'A-Z ' 'a-z-')
+  if [[ $theme == "$THEME_SLUG" ]]; then running || start >/dev/null; else ! running || stop >/dev/null; fi
+}
+sync_all() { keybind_sync "${1:-}"; engine_sync "${1:-}"; }
+follow() {
+  case ${1:-status} in
+    on) rm -f "$FOLLOWFILE"; echo "The engine now follows the theme."; engine_sync ;;
+    off) echo off >"$FOLLOWFILE"; echo "The engine keeps running whatever the theme." ;;
+    *) follow_on && echo "Follow: on (the engine runs only while the Omartrix Pilled theme is active)" || echo "Follow: off" ;;
   esac
 }
 
@@ -338,6 +362,7 @@ omartrix — live Matrix-style rain wallpaper and theme control
   omartrix screensaver on [min]|off|start|stop|status
   omartrix crt off|mild|full  (vignette, scanlines, fringing, screen curve)
   omartrix profile save|load|delete|list <name>  /  profile shuffle <minutes|off>
+  omartrix follow [on|off]      run the engine and bind the key only while the Omartrix Pilled theme is active (default)
   omartrix autostart [on|off]
   omartrix doctor
 Changes apply instantly while the engine runs.
@@ -346,8 +371,9 @@ H
 
 case ${1:-} in
   "") command -v gum >/dev/null || { usage; exit 0; }; menu ;;
-  start) start ;; stop) stop ;; restart) stop; sleep 1; start ;;
-  status) running && echo "Engine: running" || echo "Engine: stopped"; autostart ;;
+  start) if [[ ${2:-} == --boot ]] && follow_on && [[ $(current_slug) != "$THEME_SLUG" ]]; then :; else start; fi ;; stop) stop ;; restart) stop; sleep 1; start ;;
+  status) running && echo "Engine: running" || echo "Engine: stopped"; autostart; follow; keybind ;;
+  sync) sync_all "${2:-}" ;; follow) follow "${2:-status}" ;;
   pill) pill "${2:-}" ;;
   crt) crt "${2:-}" ;;
   keybind) keybind "${2:-status}" "${3:-}" "${4:-}" ;;
