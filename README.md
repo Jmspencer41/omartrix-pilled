@@ -5,6 +5,9 @@ The rain is drawn by your GPU in real time behind your windows, you choose the *
 **blue** pill and the whole desktop follows, and you can change every detail from a terminal menu or
 a desktop app.
 
+> **Installed this from the Omarchy Theme Marketplace?** That only brings the colors and a looping video.
+> For the live rain, the `omartrix` command and the app, run `~/.config/omarchy/themes/omartrix-pilled/install.sh` once.
+
 ![Omartrix Pilled: green pill](docs/hero-green.jpg)
 
 <p align="center"><img src="docs/rain.gif" alt="The rain, moving" width="640"></p>
