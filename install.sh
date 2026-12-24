@@ -79,7 +79,7 @@ fi
 
 # ---- 6. Keep the live rain in charge of the background after every theme change
 hook=$(mktemp -d)/omartrix-settle
-printf '#!/bin/bash\n# Installed by Omartrix Pilled: once the live rain runs, swap the theme'"'"'s rain video for a still.\n[[ ${1:-} == omartrix-pilled ]] && "$HOME/.local/bin/omartrix" settle\nexit 0\n' >"$hook"
+printf '#!/bin/bash\n# Installed by Omartrix Pilled: once the live rain runs, swap the theme'"'"'s rain video for a still,\n# and bind the Omartrix Studio key only while the Omartrix Pilled theme is active.\n[[ ${1:-} == omartrix-pilled ]] && "$HOME/.local/bin/omartrix" settle\n"$HOME/.local/bin/omartrix" keybind sync "${1:-}" >/dev/null 2>&1\nexit 0\n' >"$hook"
 omarchy hook install theme-set "$hook" >/dev/null && say "Installed the theme-change hook"
 rm -rf "$(dirname "$hook")"
 
@@ -89,6 +89,7 @@ if ((KEYBIND)); then omartrix keybind on || warn "Keybinding skipped (see above)
 
 # ---- 8. Apply and start
 ((APPLY)) && { say "Applying the theme"; omarchy theme set "Omartrix Pilled" >/dev/null; }
+omartrix keybind sync >/dev/null 2>&1 || true
 ((START)) && { say "Starting the rain"; omartrix start; }
 
 key=$(omartrix keybind | sed -n 's/^Keybinding: \(.*\) opens.*/\1/p')
@@ -96,4 +97,8 @@ echo
 if ((START)); then echo "Done. The rain is live."; else echo "Done. Start the rain with: omartrix start"; fi
 echo "  omartrix            settings menu in the terminal"
 ((APP_OK)) && echo "  omartrix-studio     the settings app${key:+  ($key)}"
+if [[ -n $key ]]; then
+  echo "  Keybinding: $key opens Omartrix Studio (only while the Omartrix Pilled theme is active)"
+  omarchy-notification-send "Omartrix Pilled installed" "Press $key to open Omartrix Studio. It works while the Omartrix Pilled theme is active." 2>/dev/null || true
+fi
 echo "  omartrix doctor     check that everything is in place"

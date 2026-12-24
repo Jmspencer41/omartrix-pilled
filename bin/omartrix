@@ -44,34 +44,60 @@ autostart() {
 }
 
 # ---------- keybinding ----------
-BINDINGS="$HOME/.config/hypr/bindings.lua"; KMARK='-- omartrix-keybind'; 
-keybind_key() { sed -n "s|^o.bind(\"\([^\"]*\)\", \"Omartrix Studio\".*$KMARK.*|\1|p" "$BINDINGS" 2>/dev/null | head -1; }
+# The key is bound only while the Omartrix Pilled theme is the current one. A theme-change hook runs
+# `omartrix keybind sync` on every theme switch, which adds or removes the line in bindings.lua. The
+# chosen key is remembered in ~/.config/omartrix/keybind ("off" means never bind), so it survives while
+# the line is gone and comes back with the theme.
+BINDINGS="$HOME/.config/hypr/bindings.lua"; KMARK='-- omartrix-keybind'; KEYFILE="$CFGDIR/keybind"; THEME_SLUG=omartrix-pilled
+current_slug() { omarchy theme current 2>/dev/null | tr 'A-Z ' 'a-z-'; }
+bound_key() { sed -n "s|^o.bind(\"\([^\"]*\)\", \"Omartrix Studio\".*$KMARK.*|\1|p" "$BINDINGS" 2>/dev/null | head -1; }
+keybind_key() { # the chosen key: the saved one, else whatever an older install left in bindings.lua
+  local k; k=$(cat "$KEYFILE" 2>/dev/null); [[ $k == off ]] && return 0
+  [[ -n $k ]] && { echo "$k"; return 0; }
+  k=$(bound_key); [[ -n $k ]] && { echo "$k" >"$KEYFILE"; echo "$k"; }; return 0; }   # remember an older install's key
+keybind_conflict() { grep -rhF "\"$1\"" /usr/share/omarchy/default/hypr/ "$BINDINGS" 2>/dev/null | grep -v -F -e "$KMARK" | grep -v '^[[:space:]]*--' | grep -v "omartrix-studio" | head -1; }
+keybind_unbind() { [[ -f $BINDINGS ]] && sed -i "\|$KMARK|d" "$BINDINGS"; return 0; }
+keybind_bind() {
+  local key=$1; [[ -f $BINDINGS ]] || return 1
+  [[ $(bound_key) == "$key" ]] && return 0
+  # One backup, the first time we ever touch the file, and another before replacing a hand-made binding.
+  if [[ ! -e $CFGDIR/.bindings-backup ]] || grep -q "Omartrix Studio" <(grep -vF -e "$KMARK" "$BINDINGS"); then
+    cp "$BINDINGS" "$BINDINGS.bak.$(date +%s)"; touch "$CFGDIR/.bindings-backup"; fi
+  sed -i -e "\|$KMARK|d" -e '/Omartrix Studio/d' "$BINDINGS"
+  printf '\n%s\no.bind("%s", "Omartrix Studio", { launch = "omartrix-studio", focus = "^omartrix-studio$" }) %s\n' \
+    "-- Omartrix Studio: opens the omartrix settings $KMARK" "$key" "$KMARK" >>"$BINDINGS"
+}
+notify() { command -v omarchy-notification-send >/dev/null && omarchy-notification-send "$1" "$2" || notify-send "$1" "$2" 2>/dev/null; return 0; }
+keybind_sync() { # keybind_sync [theme]: bind the key if this theme is current, unbind it otherwise
+  local theme key; theme=$(echo "${1:-$(current_slug)}" | tr 'A-Z ' 'a-z-'); key=$(keybind_key)
+  if [[ -n $key && $theme == "$THEME_SLUG" ]]; then
+    [[ $(bound_key) == "$key" ]] || { keybind_bind "$key" && notify "Omartrix Pilled" "$key opens Omartrix Studio"; }
+  else keybind_unbind; fi
+}
 keybind() {
   case ${1:-status} in
     on|set)
       local key=${2:-$(keybind_key)} other
       # Not chosen yet: take the first of these that nothing else uses.
       if [[ -z $key ]]; then
-        for key in "SUPER + SHIFT + M" "SUPER + CTRL + M" "SUPER + ALT + M"; do
-          grep -rqF "\"$key\"" /usr/share/omarchy/default/hypr/ "$BINDINGS" 2>/dev/null || break
-        done
+        for key in "SUPER + SHIFT + M" "SUPER + CTRL + M" "SUPER + ALT + M"; do [[ -z $(keybind_conflict "$key") ]] && break; done
       fi
       [[ -f $BINDINGS ]] || { echo "No $BINDINGS; is this an Omarchy install?" >&2; return 1; }
       # Refuse a key something else already uses, so a default shortcut is never silently replaced.
-      other=$(grep -rhF "\"$key\"" /usr/share/omarchy/default/hypr/ "$BINDINGS" 2>/dev/null | grep -v -F -e "$KMARK" | grep -v '^[[:space:]]*--' | grep -v "omartrix-studio" | head -1)
+      other=$(keybind_conflict "$key")
       if [[ -n $other && ${3:-} != force && $key != "$(keybind_key)" ]]; then
         echo "$key is already bound: $other" >&2
         echo "Pick another (omartrix keybind set \"SUPER + ALT + M\"), or use it anyway: omartrix keybind set \"$key\" force" >&2; return 1
       fi
-      # One backup the first time we touch the file, or when replacing a hand-made binding.
-      if ! grep -qF -e "$KMARK" "$BINDINGS" || grep -q "Omartrix Studio" <(grep -vF -e "$KMARK" "$BINDINGS"); then cp "$BINDINGS" "$BINDINGS.bak.$(date +%s)"; fi
-      # Drop an earlier hand-made or marked Omartrix Studio binding, then add the managed one.
-      sed -i -e "\|$KMARK|d" -e '/Omartrix Studio/d' "$BINDINGS"
-      printf '\n%s\no.bind("%s", "Omartrix Studio", { launch = "omartrix-studio", focus = "^omartrix-studio$" }) %s\n' \
-        "-- Omartrix Studio: opens the live rain settings $KMARK" "$key" "$KMARK" >>"$BINDINGS"
-      echo "Keybinding on: $key opens Omartrix Studio." ;;
-    off) [[ -f $BINDINGS ]] && sed -i "\|$KMARK|d" "$BINDINGS"; echo "Keybinding off." ;;
-    *) local k; k=$(keybind_key); [[ -n $k ]] && echo "Keybinding: $k opens Omartrix Studio" || echo "Keybinding: off (omartrix keybind on)" ;;
+      echo "$key" >"$KEYFILE"
+      if [[ $(current_slug) == "$THEME_SLUG" ]]; then keybind_bind "$key"; echo "Keybinding on: $key opens Omartrix Studio."
+      else echo "Keybinding saved: $key opens Omartrix Studio whenever the Omartrix Pilled theme is active."; fi ;;
+    off) echo off >"$KEYFILE"; keybind_unbind; echo "Keybinding off." ;;
+    sync) keybind_sync "${2:-}" ;;
+    *) local k; k=$(keybind_key)
+       if [[ -z $k ]]; then echo "Keybinding: off (omartrix keybind on)"
+       elif [[ $(bound_key) == "$k" ]]; then echo "Keybinding: $k opens Omartrix Studio (active)"
+       else echo "Keybinding: $k opens Omartrix Studio (bound while the Omartrix Pilled theme is active)"; fi ;;
   esac
 }
 
