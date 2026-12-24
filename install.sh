@@ -63,7 +63,7 @@ fi
 # ---- 4. The command
 say "Linking the omartrix command into ~/.local/bin"
 mkdir -p "$HOME/.local/bin"; ln -sf "$ROOT/bin/omartrix" "$HOME/.local/bin/omartrix"
-case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "~/.local/bin is not on your PATH; add it to use the omartrix command." ;; esac
+case ":$PATH:" in *":$HOME/.local/bin:"*) ;; *) warn "$HOME/.local/bin is not on your PATH; add it to use the omartrix command." ;; esac
 export PATH="$HOME/.local/bin:$PATH"
 
 # ---- 5. The app
