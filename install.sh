@@ -79,7 +79,7 @@ fi
 
 # ---- 6. Keep the live rain in charge of the background after every theme change
 hook=$(mktemp -d)/omartrix-settle
-printf '#!/bin/bash\n# Installed by Omartrix Pilled: once the live rain runs, swap the theme'"'"'s rain video for a still,\n# and run the engine / bind the Omartrix Studio key only while the Omartrix Pilled theme is active.\n[[ ${1:-} == omartrix-pilled ]] && "$HOME/.local/bin/omartrix" settle\n"$HOME/.local/bin/omartrix" sync "${1:-}" >/dev/null 2>\&1\nexit 0\n' >"$hook"
+printf '#!/bin/bash\n# Installed by Omartrix Pilled: once the live rain runs, swap the theme'"'"'s rain video for a still,\n# and run the engine / bind the Omartrix Studio key only while the Omartrix Pilled theme is active.\n[[ ${1:-} == omartrix-pilled ]] && "$HOME/.local/bin/omartrix" settle\n"$HOME/.local/bin/omartrix" sync "${1:-}" >/dev/null 2>&1\nexit 0\n' >"$hook"
 omarchy hook install theme-set "$hook" >/dev/null && say "Installed the theme-change hook"
 rm -rf "$(dirname "$hook")"
 
