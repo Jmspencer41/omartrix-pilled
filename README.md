@@ -1,5 +1,7 @@
 # Omartrix Pilled
 
+[![Listed on Omarchy Theme Marketplace](https://themes.omarchy.org/badge-logo.svg)](https://themes.omarchy.org/themes/omartrix-pilled)
+
 **A live code-rain wallpaper and a matching theme for [Omarchy](https://omarchy.org).**
 The rain is drawn by your GPU in real time behind your windows, you choose the **green**, **red** or
 **blue** pill and the whole desktop follows, and you can change every detail from a terminal menu or
