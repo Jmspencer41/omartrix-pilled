@@ -200,6 +200,11 @@ ShellRoot {
   Process { id: saverStart; command: [root.home + "/.local/bin/omartrix", "screensaver", "start"] }
   Process { id: saverStop;  command: [root.home + "/.local/bin/omartrix", "screensaver", "stop"] }
 
+  // Scheduled new looks (randomEvery): the command decides whether one is due, so this only asks.
+  Process { id: randomProc; command: [root.home + "/.local/bin/omartrix", "random", "--scheduled"] }
+  Timer { interval: 90000; running: true; onTriggered: if (root.opt("randomEvery", "off") !== "off") randomProc.running = true }
+  Timer { interval: 1800000; running: true; repeat: true; onTriggered: if (root.opt("randomEvery", "off") !== "off") randomProc.running = true }
+
   // ------------------------------------------------------------------
   // The wallpaper.
   // ------------------------------------------------------------------

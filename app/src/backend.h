@@ -34,6 +34,8 @@ public:
     Q_INVOKABLE void unsetValue(const QString &key);
     Q_INVOKABLE void resetDefaults();
     Q_INVOKABLE void applyPill(const QString &pill);
+    Q_INVOKABLE void randomLook();
+    Q_INVOKABLE void undoRandom();
     Q_INVOKABLE void startEngine();
     Q_INVOKABLE void stopEngine();
     Q_INVOKABLE void tryScreensaver();

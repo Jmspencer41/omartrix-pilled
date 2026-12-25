@@ -187,6 +187,19 @@ A pill recolors the rain, the bar, window borders, terminals and apps together.
 | `omartrix doctor` | Check that everything is in place |
 | `omartrix version` | Show the version |
 
+## Random
+
+`omartrix random` (or **Randomize now** in Omartrix Studio, on the *Random & profiles* page) rolls a new look:
+pill, characters, rain and CRT. Reactions, performance and the reveal text are never touched.
+
+- **How wild** (`--variance 0..1`): low keeps the pill and characters and nudges each slider a little; high
+  changes them too and throws the sliders anywhere (within sensible limits).
+- **Keep these as they are** (`--lock colors,characters,rain,crt`): groups to leave alone.
+- **Undo** (`omartrix random --undo`) goes back one step.
+- **Change the look by itself**: `omartrix set randomEvery login|daily|weekly|monthly`. While the engine
+  runs, a new pill and look are picked on that schedule (a notification tells you). It never switches your
+  Omarchy theme away from another theme: if Omartrix Pilled is not the active theme, only the rain changes.
+
 ## Settings
 
 Stored in `~/.config/omartrix/config.json`. Any key can be set with `omartrix set <key> <value>`.
@@ -209,6 +222,7 @@ Stored in `~/.config/omartrix/config.json`. Any key can be set with `omartrix se
 | `reactNotify` | Burst on desktop notifications | `true` |
 | `nightShift` `nightColor` | Amber tint in the evening | `false` |
 | `screensaver` `screensaverAfter` | Terminal screensaver on/off, seconds idle before it starts (minimum 30) | off, 300 |
+| `randomVariance` `randomLock` `randomEvery` | Randomizer: how wild (0 to 1), groups to keep, schedule | 0.6, none, `off` |
 | `fps` | Frame cap, 0 matches the display | 0 |
 | `pauseFullscreen` `pauseLocked` | Pause when covered by a fullscreen window / the lock screen | `true` |
 

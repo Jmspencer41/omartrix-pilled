@@ -26,7 +26,7 @@ ApplicationWindow {
 
     readonly property var sections: [
         qsTr("Characters"), qsTr("Look"), qsTr("Colors & pills"), qsTr("Effects"),
-        qsTr("Reactions"), qsTr("Performance"), qsTr("Profiles"), qsTr("Engine")
+        qsTr("Reactions"), qsTr("Performance"), qsTr("Random & profiles"), qsTr("Engine")
     ]
 
     Shortcut { sequence: "?"; enabled: !win.typing; onActivated: help.opened ? help.close() : help.open() }
@@ -306,30 +306,64 @@ ApplicationWindow {
                                 OptSwitch { label: qsTr("Pause while locked"); key: "pauseLocked" }
                             } } }
 
-                    // 7 Profiles
+                    // 7 Random and profiles
                     Page { background: null
-                        ColumnLayout { anchors.fill: parent; anchors.margins: 24; spacing: 16
-                            Label { text: qsTr("Profiles"); font.pixelSize: 22; font.bold: true }
-                            RowLayout { Layout.fillWidth: true; spacing: 12
-                                TextField { id: profileName; objectName: "profileName"; Layout.fillWidth: true; placeholderText: qsTr("Name for the current look"); Material.roundedScale: theme.radius
-                                    onAccepted: saveButton.clicked() }
-                                Button { id: saveButton; objectName: "saveProfile"; text: qsTr("Save"); highlighted: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius
-                                    onClicked: { backend.saveProfile(profileName.text); profileName.text = "" }
-                                    contentItem: Label { text: saveButton.text; font: saveButton.font; color: theme.accentForeground; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter } }
-                            }
-                            Label { visible: backend.profiles.length === 0; text: qsTr("No saved profiles yet."); color: theme.colors.muted }
-                            ListView {
-                                Layout.fillWidth: true; Layout.fillHeight: true; clip: true; spacing: 6
-                                model: backend.profiles
-                                delegate: RowLayout {
-                                    required property string modelData
-                                    width: ListView.view.width; spacing: 8
-                                    Label { text: modelData; Layout.fillWidth: true; elide: Text.ElideRight }
-                                    Button { objectName: "load-" + modelData; text: qsTr("Load"); flat: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.loadProfile(modelData) }
-                                    Button { objectName: "delete-" + modelData; text: qsTr("Delete"); flat: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.deleteProfile(modelData) }
+                        ScrollView { anchors.fill: parent; anchors.margins: 24; contentWidth: availableWidth
+                            ColumnLayout { width: parent.width; spacing: 16
+                                Label { text: qsTr("Random"); font.pixelSize: 22; font.bold: true }
+                                Label { text: qsTr("Rolls a new look: pill, characters, rain and CRT. Reactions, performance and the reveal text are never touched."); color: theme.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                                RowLayout { spacing: 12
+                                    Button { id: randomButton; objectName: "randomize"; text: qsTr("Randomize now"); highlighted: true; enabled: backend.cliAvailable; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.randomLook()
+                                        contentItem: Label { text: randomButton.text; font: randomButton.font; color: theme.accentForeground; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter } }
+                                    Button { objectName: "undoRandom"; text: qsTr("Undo"); flat: true; enabled: backend.cliAvailable; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.undoRandom() }
                                 }
-                            }
-                        } }
+                                OptSlider { objectName: "randomVariance"; label: qsTr("How wild"); key: "randomVariance"; from: 0; to: 1; step: 0.05; fallback: 0.6 }
+                                Label { text: qsTr("Low keeps the characters and pill and nudges the sliders. High changes them too and throws the sliders anywhere."); color: theme.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+                                Label { text: qsTr("Keep these as they are"); font.pixelSize: 14; font.bold: true }
+                                Flow { Layout.fillWidth: true; spacing: 8
+                                    Repeater {
+                                        model: [ { id: "colors", name: qsTr("Pill and colors") }, { id: "characters", name: qsTr("Characters") }, { id: "rain", name: qsTr("Rain") }, { id: "crt", name: qsTr("CRT look") } ]
+                                        delegate: CheckBox {
+                                            required property var modelData
+                                            objectName: "lock-" + modelData.id
+                                            text: modelData.name
+                                            focusPolicy: Qt.NoFocus
+                                            checked: (backend.settings.randomLock || []).indexOf(modelData.id) >= 0
+                                            onToggled: {
+                                                const now = (backend.settings.randomLock || []).slice()
+                                                const at = now.indexOf(modelData.id)
+                                                if (checked && at < 0) now.push(modelData.id)
+                                                if (!checked && at >= 0) now.splice(at, 1)
+                                                backend.setValue("randomLock", now)
+                                            }
+                                        }
+                                    }
+                                }
+                                OptChoice { objectName: "randomEvery"; label: qsTr("Change the look by itself"); key: "randomEvery"; fallback: "off"
+                                    options: [ { text: qsTr("Never"), value: "off" }, { text: qsTr("At login"), value: "login" }, { text: qsTr("Daily"), value: "daily" },
+                                               { text: qsTr("Weekly"), value: "weekly" }, { text: qsTr("Monthly"), value: "monthly" } ] }
+                                Label { visible: (backend.settings.randomEvery || "off") !== "off"; text: qsTr("A new pill and look are picked on that schedule while the engine is running. Anything you keep above stays put."); color: theme.colors.muted; font.pixelSize: 12; wrapMode: Text.Wrap; Layout.fillWidth: true }
+
+                                Label { text: qsTr("Profiles"); font.pixelSize: 22; font.bold: true; Layout.topMargin: 16 }
+                                RowLayout { Layout.fillWidth: true; spacing: 12
+                                    TextField { id: profileName; objectName: "profileName"; Layout.fillWidth: true; placeholderText: qsTr("Name for the current look"); Material.roundedScale: theme.radius
+                                        onAccepted: saveButton.clicked() }
+                                    Button { id: saveButton; objectName: "saveProfile"; text: qsTr("Save"); highlighted: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius
+                                        onClicked: { backend.saveProfile(profileName.text); profileName.text = "" }
+                                        contentItem: Label { text: saveButton.text; font: saveButton.font; color: theme.accentForeground; horizontalAlignment: Text.AlignHCenter; verticalAlignment: Text.AlignVCenter } }
+                                }
+                                Label { visible: backend.profiles.length === 0; text: qsTr("No saved profiles yet."); color: theme.colors.muted }
+                                Repeater {
+                                    model: backend.profiles
+                                    delegate: RowLayout {
+                                        required property string modelData
+                                        Layout.fillWidth: true; spacing: 8
+                                        Label { text: modelData; Layout.fillWidth: true; elide: Text.ElideRight }
+                                        Button { objectName: "load-" + modelData; text: qsTr("Load"); flat: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.loadProfile(modelData) }
+                                        Button { objectName: "delete-" + modelData; text: qsTr("Delete"); flat: true; focusPolicy: Qt.NoFocus; Material.roundedScale: theme.radius; onClicked: backend.deleteProfile(modelData) }
+                                    }
+                                }
+                            } } }
 
                     // 8 Engine
                     Page { background: null
