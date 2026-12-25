@@ -1,0 +1,201 @@
+#!/usr/bin/env python3
+"""omartrix-random: re-roll the rain's look. Called by `omartrix random`, by Omartrix Studio and by the engine's schedule.
+
+  omartrix random [--variance 0..1] [--lock colors,characters,...] [--undo]
+  omartrix random --scheduled [--quiet]      only changes the look when one is due (randomEvery)
+
+Settings (config.json): randomVariance (0..1), randomLock (list of groups), randomEvery (off, login,
+daily, weekly, monthly). Reactions, performance and the reveal text are never touched.
+"""
+import argparse, json, os, random, subprocess, sys, time
+
+APP = "omartrix"
+HOME = os.path.expanduser("~")
+CFGDIR = os.path.join(HOME, ".config", APP)
+CFG = os.path.join(CFGDIR, "config.json")
+UNDO = os.path.join(CFGDIR, "random-undo.json")
+LAST = os.path.join(CFGDIR, "random-last")
+ROOT = os.path.dirname(os.path.dirname(os.path.realpath(__file__)))
+CLI = os.path.join(ROOT, "bin", APP)
+THEME_SLUG = "omartrix-pilled"
+
+# group -> {key: (min, max, step, default)}. The ranges sit inside the app's slider ranges.
+NUMERIC = {
+    "rain": {
+        "density": (0.4, 1, 0.05, 0.85), "tail": (0.5, 2.6, 0.1, 1), "speed": (0.4, 2.4, 0.1, 1),
+        "size": (0.7, 1.6, 0.1, 1), "glow": (0.2, 1.6, 0.1, 0.6), "head": (0.3, 1, 0.05, 1),
+        "flicker": (0, 10, 1, 2), "accentPct": (0, 0.4, 0.02, 0.1),
+    },
+    "crt": {
+        "crtVignette": (0, 0.7, 0.05, 0), "scanlines": (0, 0.35, 0.05, 0),
+        "crtFringe": (0, 0.6, 0.05, 0), "glitch": (0, 0.6, 0.05, 0),
+    },
+}
+# Settings that are mostly off stay off most of the time, whatever the variance.
+MOSTLY_OFF = {"crtVignette": 0.6, "scanlines": 0.7, "crtFringe": 0.7, "glitch": 0.7}
+CHARSETS = ["katakana", "binary", "hex", "alphabet", "code", "braille", "runes"]
+GROUPS = ["colors", "characters", "rain", "crt"]
+SCHEDULES = {"daily": 86400, "weekly": 7 * 86400, "monthly": 30 * 86400}
+
+
+def load():
+    try:
+        with open(CFG) as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def save(cfg):
+    tmp = CFG + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(cfg, f, indent=2)
+    os.replace(tmp, CFG)
+
+
+def run(*args, env=None):
+    e = dict(os.environ, **(env or {}))
+    return subprocess.run([CLI, *args], env=e, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def pills():
+    d = os.path.join(ROOT, "pills")
+    return sorted(f[:-5] for f in os.listdir(d) if f.endswith(".toml")) if os.path.isdir(d) else []
+
+
+def current_theme():
+    try:
+        out = subprocess.run(["omarchy", "theme", "current"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True).stdout
+        return out.strip().lower().replace(" ", "-")
+    except OSError:
+        return ""
+
+
+def snap(v, step, lo, hi):
+    v = max(lo, min(hi, v))
+    v = round(round(v / step) * step, 4)
+    return int(v) if step >= 1 else v
+
+
+def jitter(cfg, key, spec, v, rng):
+    lo, hi, step, default = spec
+    cur = cfg.get(key, default)
+    if not isinstance(cur, (int, float)) or isinstance(cur, bool):
+        cur = default
+    if rng.random() < MOSTLY_OFF.get(key, -1) * (1 - v):
+        return snap(lo, step, lo, hi)
+    if v >= 0.75 and rng.random() < (v - 0.75) * 1.6:          # wild: ignore where it was
+        return snap(rng.uniform(lo, hi), step, lo, hi)
+    return snap(cur + rng.uniform(-1, 1) * v * (hi - lo), step, lo, hi)
+
+
+def randomize(variance, locked, force_colors=False, quiet=False):
+    rng = random.Random()
+    v = max(0.0, min(1.0, variance))
+    before = load()
+    with open(UNDO, "w") as f:
+        json.dump(before, f)
+    # Never switch the desktop theme from another one: if this is not the active theme, only the wallpaper recolors.
+    env = {"OMARTRIX_NO_THEME": "1"} if current_theme() != THEME_SLUG else {}
+    said = []
+
+    if "colors" not in locked and (force_colors or rng.random() < v):
+        pill = rng.choice([p for p in pills() if p != before.get("pill")] or pills())
+        run("pill", pill, env=env)
+        said.append(pill + " pill")
+    cfg = load()
+    if "characters" not in locked and rng.random() < v:
+        choice = rng.choice([c for c in CHARSETS if c != cfg.get("preset")])
+        cfg["preset"] = choice
+        said.append(choice)
+    if "rain" not in locked:
+        for key, spec in NUMERIC["rain"].items():
+            cfg[key] = jitter(cfg, key, spec, v, rng)
+        if v >= 0.7 and rng.random() < (v - 0.6):               # only the wild rolls turn the rain around
+            cfg["direction"] = rng.choice(["down", "down", "up", "left", "right"])
+        elif v < 0.7 and cfg.get("direction") not in (None, "down") and rng.random() < 0.5:
+            cfg["direction"] = "down"
+        if rng.random() < 0.15 * v:
+            cfg["depth"] = not cfg.get("depth", True)
+    if "crt" not in locked:
+        for key, spec in NUMERIC["crt"].items():
+            cfg[key] = jitter(cfg, key, spec, v, rng)
+        cfg["crtCurve"] = bool(rng.random() < 0.25 * v)
+    save(cfg)
+    if not quiet:
+        print("New look: " + (", ".join(said) if said else "tuned the sliders") + f" (variance {v:.2f})")
+    return said
+
+
+def undo():
+    try:
+        with open(UNDO) as f:
+            old = json.load(f)
+    except (OSError, ValueError):
+        print("Nothing to undo.", file=sys.stderr)
+        return 1
+    now = load()
+    save(old)
+    if old.get("pill") and old.get("pill") != now.get("pill"):
+        run("pill", old["pill"], env={} if current_theme() == THEME_SLUG else {"OMARTRIX_NO_THEME": "1"})
+        save({**load(), **old})                                   # the pill merged its colors; put the rest back
+    print("Back to the previous look.")
+    return 0
+
+
+def boot_time():
+    try:
+        with open("/proc/stat") as f:
+            for line in f:
+                if line.startswith("btime"):
+                    return int(line.split()[1])
+    except OSError:
+        pass
+    return 0
+
+
+def due(every):
+    try:
+        last = int(open(LAST).read().strip())
+    except (OSError, ValueError):
+        last = 0
+    if every == "login":
+        return last < boot_time()
+    return every in SCHEDULES and time.time() - last >= SCHEDULES[every]
+
+
+def main():
+    ap = argparse.ArgumentParser(prog="omartrix random")
+    ap.add_argument("--variance", type=float)
+    ap.add_argument("--lock", help="comma separated groups to leave alone: " + ", ".join(GROUPS))
+    ap.add_argument("--undo", action="store_true")
+    ap.add_argument("--scheduled", action="store_true")
+    ap.add_argument("--quiet", action="store_true")
+    a = ap.parse_args()
+    if a.undo:
+        return undo()
+    cfg = load()
+    variance = a.variance if a.variance is not None else float(cfg.get("randomVariance", 0.6))
+    lock = a.lock if a.lock is not None else cfg.get("randomLock", [])
+    lock = lock.split(",") if isinstance(lock, str) else list(lock)
+    lock = [g.strip() for g in lock if g.strip()]
+    bad = [g for g in lock if g not in GROUPS]
+    if bad:
+        print("Unknown group: " + ", ".join(bad) + ". Groups: " + ", ".join(GROUPS), file=sys.stderr)
+        return 1
+    if a.scheduled:
+        if not due(cfg.get("randomEvery", "off")):
+            return 0
+        said = randomize(variance, lock, force_colors=True, quiet=True)
+        with open(LAST, "w") as f:
+            f.write(str(int(time.time())))
+        subprocess.run(["omarchy-notification-send", "Omartrix Pilled", "A new look: " + (", ".join(said) or "retuned")],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return 0
+    randomize(variance, lock, quiet=a.quiet)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

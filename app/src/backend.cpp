@@ -165,6 +165,10 @@ void Backend::applyPill(const QString &pill) {
     runCli({"pill", pill}, [this](int, const QString &) { load(); });
 }
 
+// The command reads the variance, locks and schedule from the config file, so write any pending change first.
+void Backend::randomLook() { flush(); runCli({"random"}, [this](int, const QString &) { load(); }); }
+void Backend::undoRandom() { flush(); runCli({"random", "--undo"}, [this](int, const QString &) { load(); }); }
+
 void Backend::startEngine() { runCli({"start"}, [this](int, const QString &) { refresh(); }); }
 void Backend::tryScreensaver() { runCli({"screensaver", "start"}); }
 void Backend::stopEngine() { runCli({"stop"}, [this](int, const QString &) { refresh(); }); }

@@ -135,7 +135,8 @@ pill() {
     blue)  set_ color 1e90ff; set_ accentA 00ffd0; set_ accentB ff1744; set_ alertColor ff1744 ;;
   esac
   set_ pill "$p"
-  if [[ -d $THEME_DIR ]]; then cp "$f" "$THEME_DIR/colors.toml"; omarchy theme set "$THEME_NAME" >/dev/null 2>&1 && { still=$(ls "$THEME_DIR"/backgrounds/*-$p-rain.jpg 2>/dev/null | head -1); [[ -n $still ]] && omarchy theme bg set "$still" >/dev/null 2>&1; echo "Theme set to the $p pill."; }
+  if [[ -d $THEME_DIR && -z ${OMARTRIX_NO_THEME:-} ]]; then cp "$f" "$THEME_DIR/colors.toml"; omarchy theme set "$THEME_NAME" >/dev/null 2>&1 && { still=$(ls "$THEME_DIR"/backgrounds/*-$p-rain.jpg 2>/dev/null | head -1); [[ -n $still ]] && omarchy theme bg set "$still" >/dev/null 2>&1; echo "Theme set to the $p pill."; }
+  elif [[ -n ${OMARTRIX_NO_THEME:-} ]]; then echo "Rain recolored (theme left alone)."
   else echo "Rain recolored. Theme not installed at $THEME_DIR, so only the wallpaper changed."; fi
 }
 
@@ -362,6 +363,10 @@ omartrix — live Matrix-style rain wallpaper and theme control
   omartrix screensaver on [min]|off|start|stop|status
   omartrix crt off|mild|full  (vignette, scanlines, fringing, screen curve)
   omartrix profile save|load|delete|list <name>  /  profile shuffle <minutes|off>
+  omartrix random [--variance 0..1] [--lock groups] [--undo]
+                                re-roll the look (never reactions or performance). Groups to lock:
+                                colors characters rain crt
+  omartrix set randomEvery daily|weekly|monthly|login|off     change the look on a schedule
   omartrix follow [on|off]      run the engine and bind the key only while the Omartrix Pilled theme is active (default)
   omartrix autostart [on|off]
   omartrix doctor
@@ -373,7 +378,7 @@ case ${1:-} in
   "") command -v gum >/dev/null || { usage; exit 0; }; menu ;;
   start) if [[ ${2:-} == --boot ]] && follow_on && [[ $(current_slug) != "$THEME_SLUG" ]]; then :; else start; fi ;; stop) stop ;; restart) stop; sleep 1; start ;;
   status) running && echo "Engine: running" || echo "Engine: stopped"; autostart; follow; keybind ;;
-  sync) sync_all "${2:-}" ;; follow) follow "${2:-status}" ;;
+  sync) sync_all "${2:-}" ;; follow) follow "${2:-status}" ;; random) shift; exec "$ROOT/bin/omartrix-random" "$@" ;;
   pill) pill "${2:-}" ;;
   crt) crt "${2:-}" ;;
   keybind) keybind "${2:-status}" "${3:-}" "${4:-}" ;;
